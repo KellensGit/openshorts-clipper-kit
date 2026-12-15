@@ -1,0 +1,6 @@
+.env
+*cookies*.txt
+output/
+clips/
+*.mp4
+__pycache__/

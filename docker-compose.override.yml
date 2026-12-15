@@ -1,0 +1,8 @@
+# Local addition (not part of upstream OpenShorts).
+# Finished clips from clip.ps1 go to ./clips, outside ./output, because
+# OpenShorts deletes every folder in ./output older than JOB_RETENTION_SECONDS
+# (24 h by default).
+services:
+  backend:
+    volumes:
+      - ./clips:/app/clips

@@ -1,0 +1,103 @@
+diff --git a/dashboard/src/App.jsx b/dashboard/src/App.jsx
+index 4b51d31..8cc490e 100644
+--- a/dashboard/src/App.jsx
++++ b/dashboard/src/App.jsx
+@@ -274,6 +274,17 @@ const readableError = (raw) => {
+   } catch (_) { /* not JSON */ }
+   return text.replace(/^Error:\s*/, '').slice(0, 300) || 'Something went wrong.';
+ };
++// Local patch: a failed job's last log line is usually a traceback tail
++// ("Process failed with exit code 1"); the job writes its own plain reason
++// on a line starting with ❌, so prefer the last such line.
++const failureReason = (logs) => {
++  if (!Array.isArray(logs)) return '';
++  for (let i = logs.length - 1; i >= 0; i--) {
++    const line = String(logs[i] || '').trim();
++    if (line.startsWith('❌')) return line.replace(/^❌\s*/, '');
++  }
++  return '';
++};
+ // Matches the self-host JOB_RETENTION_SECONDS default. A restore whose job was
+ // already purged server-side (Cloud keeps it 1 h) gets a 404 from the status
+ // poll, which clears the saved session (see lib/jobPoll.js).
+@@ -951,7 +962,7 @@ function App() {
+             refreshMe();
+           } else if (data.status === 'failed') {
+             setStatus('error');
+-            const errorMsg = data.error || (data.logs && data.logs.length > 0 ? data.logs[data.logs.length - 1] : "Process failed");
++            const errorMsg = data.error || failureReason(data.logs) || (data.logs && data.logs.length > 0 ? data.logs[data.logs.length - 1] : "Process failed");
+             setJobError(readableError(errorMsg));
+             setLogs(prev => [...prev, "Error: " + errorMsg]);
+             stop();
+@@ -2683,6 +2694,7 @@ function App() {
+                     ) : status === 'error' ? (
+                       <div className="h-full min-h-[120px] flex flex-col items-center justify-center text-danger space-y-2">
+                         <p>Generation failed.</p>
++                        {jobError && <p className="text-sm text-center max-w-md px-4 opacity-90">{jobError}</p>}
+                       </div>
+                     ) : null
+                   )}
+diff --git a/dashboard/src/components/MediaInput.jsx b/dashboard/src/components/MediaInput.jsx
+index b743c51..54420d2 100644
+--- a/dashboard/src/components/MediaInput.jsx
++++ b/dashboard/src/components/MediaInput.jsx
+@@ -55,7 +55,9 @@ export default function MediaInput({ onProcess, isProcessing }) {
+     // Auto-hook: burn the AI hook text into every clip. On by default; the
+     // choice persists so turning it off sticks across sessions.
+     const [autoHook, setAutoHook] = useState(() => {
+-        try { return localStorage.getItem('os_auto_hook') !== '0'; } catch { return true; }
++        // Local patch: hooks are OFF unless switched on (new key, so a saved
++        // "on" from before does not carry over).
++        try { return localStorage.getItem('os_auto_hook_v2') === '1'; } catch { return false; }
+     });
+     const [autoHookStyle, setAutoHookStyle] = useState(() => {
+         // v2 key: the default became 'pill'; an old saved 'classic' was just the old default.
+@@ -134,7 +136,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
+             sourceEnd: range ? Math.round(range.end) : null,
+         };
+         try {
+-            localStorage.setItem('os_auto_hook', autoHook ? '1' : '0');
++            localStorage.setItem('os_auto_hook_v2', autoHook ? '1' : '0');
+             localStorage.setItem('os_auto_hook_style_v2', autoHookStyle);
+             localStorage.setItem('os_layout', layout);
+         } catch { /* ignore */ }
+@@ -315,7 +317,7 @@ export default function MediaInput({ onProcess, isProcessing }) {
+                     >
+                         <ChevronDown size={14} className={`transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
+                         advanced options
+-                        {(targetClips || clipMinSeconds || clipMaxSeconds || !autoHook) && (
++                        {(targetClips || clipMinSeconds || clipMaxSeconds || autoHook) && (
+                             <span className="text-brass">·</span>
+                         )}
+                     </button>
+diff --git a/dashboard/src/components/ResultCard.jsx b/dashboard/src/components/ResultCard.jsx
+index 35a8e73..48419bf 100644
+--- a/dashboard/src/components/ResultCard.jsx
++++ b/dashboard/src/components/ResultCard.jsx
+@@ -334,6 +334,15 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
+     // one). /api/hook REPLACES it; tracked locally so the modal stays honest
+     // after edits without refetching the job.
+     const [burnedHook, setBurnedHook] = useState(clip.auto_hook?.text || null);
++    // Local patch: a card shown while the job was still rendering got the clip
++    // before the pipeline recorded auto_hook (it is written when every clip is
++    // done), so the state above stayed empty and "remove hook" never appeared.
++    // Follow the record when it arrives, and trust the file name as well.
++    useEffect(() => {
++        if (clip.auto_hook?.text) setBurnedHook(clip.auto_hook.text);
++    }, [clip.auto_hook?.text]);
++    const hookInFile = /(^|_)hooked_\d+_|^hook_/.test(serverVideoFile || '');
++    const shownHook = burnedHook || (hookInFile ? 'AI hook' : null);
+ 
+     // Fetch clip duration from transcript endpoint
+     useEffect(() => {
+@@ -1344,8 +1353,8 @@ export default function ResultCard({ clip, index, jobId, durable, uploadPostKey,
+                 existingSubtitles={activeLayers.subtitles}
+                 hasCaptions={!!activeLayers.subtitles || /(^|_)subtitled_/.test(serverVideoFile || '')}
+                 serverRender={hasServerBurns}
+-                burnedHook={burnedHook}
+-                onRemove={burnedHook ? handleRemoveHook : null}
++                burnedHook={shownHook}
++                onRemove={shownHook ? handleRemoveHook : null}
+             />
+ 
+             <TranslateModal

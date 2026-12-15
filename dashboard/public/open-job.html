@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Local addition (not part of upstream OpenShorts).
+     open-job.html?job=<job id> makes the dashboard show a job that was not
+     started from this browser page. It writes the same "last session" entry
+     the dashboard restores on load (SESSION_KEY in src/App.jsx). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Open job</title>
+<body style="font-family:sans-serif;background:#111;color:#eee;padding:2rem">
+<p id="msg">Opening the job...</p>
+<script>
+  (async () => {
+    const msg = document.getElementById('msg');
+    const job = new URLSearchParams(location.search).get('job') || '';
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(job)) {
+      msg.textContent = 'This link has no valid job id.';
+      return;
+    }
+    try {
+      const r = await fetch('/api/status/' + job);
+      if (!r.ok) { msg.textContent = 'OpenShorts no longer has this job.'; return; }
+    } catch (e) {
+      msg.textContent = 'OpenShorts is not answering. Is Docker Desktop running?';
+      return;
+    }
+    // "processing" makes the dashboard poll; a finished job flips to complete.
+    localStorage.setItem('openshorts_session', JSON.stringify({
+      jobId: job, status: 'processing', results: null, processingMedia: null,
+      activeTab: 'dashboard', timestamp: Date.now()
+    }));
+    location.replace('/#app');
+  })();
+</script>
+</body>
+</html>

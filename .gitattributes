@@ -1,0 +1,4 @@
+* text=auto
+*.cmd text eol=crlf
+*.patch text eol=lf
+*.py text eol=lf
